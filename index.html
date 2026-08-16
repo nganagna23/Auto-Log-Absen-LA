@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LaToto Auto Login Web Controller</title>
+    <style>
+        body { background: #121212; color: #fff; font-family: sans-serif; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+        .panel { background: rgba(20, 20, 20, 0.97); padding: 20px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.6); width: 100%; max-width: 400px; box-sizing: border-box; }
+        h2 { font-size: 16px; border-bottom: 1px solid #555; padding-bottom: 8px; margin-top: 0; display: flex; justify-content: space-between; align-items: center; }
+        label { display: block; margin-bottom: 4px; font-weight: bold; font-size: 12px; margin-top: 10px; }
+        select, input[type="text"], input[type="password"], input[type="time"], input[type="number"] {
+            width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #777; background: #222; color: #fff; box-sizing: border-box; font-size: 12px;
+        }
+        .days-container { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+        .days-container label { font-weight: normal; font-size: 11px; cursor: pointer; margin-right: 6px; }
+        button { width: 100%; padding: 10px; margin-top: 15px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 13px; }
+        #saveBtn { background: #4CAF50; color: white; }
+        #stopBtn { background: #f44336; color: white; margin-top: 8px; }
+        #statusBox { margin-top: 12px; padding: 8px; font-size: 11px; background: #111; border: 1px solid #444; border-radius: 4px; text-align: center; word-break: break-all; }
+    </style>
+</head>
+<body>
+
+    <div class="panel">
+        <h2>LaToto Web Bot <span id="connStatus" style="font-size: 10px; color: #aaa;">○ Standby</span></h2>
+        
+        <label>Mode Waktu:</label>
+        <select id="modeType">
+            <option value="anytime">Kapan Saja (Langsung Jalan)</option>
+            <option value="schedule">Berdasarkan Hari & Jam</option>
+        </select>
+
+        <div id="scheduleOptions" style="display: none; border-left: 2px solid #4CAF50; padding-left: 8px; margin-top: 8px;">
+            <label>Jam Mulai:</label>
+            <input type="time" id="targetTime" value="06:00">
+            
+            <label>Pilih Hari:</label>
+            <div class="days-container">
+                <label><input type="checkbox" class="dayCheck" value="0" checked> Min</label>
+                <label><input type="checkbox" class="dayCheck" value="1" checked> Sen</label>
+                <label><input type="checkbox" class="dayCheck" value="2" checked> Sel</label>
+                <label><input type="checkbox" class="dayCheck" value="3" checked> Rab</label>
+                <label><input type="checkbox" class="dayCheck" value="4" checked> Kam</label>
+                <label><input type="checkbox" class="dayCheck" value="5" checked> Jum</label>
+                <label><input type="checkbox" class="dayCheck" value="6" checked> Sab</label>
+            </div>
+        </div>
+
+        <label>Username:</label>
+        <input type="text" id="usernameVal" value="latotojohn178">
+
+        <label>Password:</label>
+        <input type="password" id="passwordVal" value="1">
+
+        <label>Jumlah Pengulangan (Loop):</label>
+        <input type="number" id="maxLoop" value="1" min="1">
+
+        <button id="saveBtn">Mulai Bot Web</button>
+        <button id="stopBtn">Stop / Reset</button>
+
+        <div id="statusBox">
+            <b>Status:</b> <span id="statusText" style="color: #aaa;">Standby</span>
+        </div>
+    </div>
+
+    <script>
+        const LOGIN_URL = "https://latoto.marsipature.com/login.php";
+        
+        const modeType = document.getElementById('modeType');
+        const scheduleOptions = document.getElementById('scheduleOptions');
+        const targetTime = document.getElementById('targetTime');
+        const usernameVal = document.getElementById('usernameVal');
+        const passwordVal = document.getElementById('passwordVal');
+        const maxLoop = document.getElementById('maxLoop');
+        const statusText = document.getElementById('statusText');
+        const connStatus = document.getElementById('connStatus');
+
+        let botInterval = null;
+        let isRunning = false;
+
+        modeType.addEventListener('change', () => {
+            scheduleOptions.style.display = modeType.value === 'schedule' ? 'block' : 'none';
+        });
+
+        function updateStatus(msg, color) {
+            statusText.innerText = msg;
+            statusText.style.color = color;
+        }
+
+        document.getElementById('saveBtn').addEventListener('click', () => {
+            if (isRunning) {
+                alert('Bot sudah berjalan!');
+                return;
+            }
+
+            let chosenDays = [];
+            document.querySelectorAll('.dayCheck:checked').forEach(el => {
+                chosenDays.push(parseInt(el.value));
+            });
+
+            let config = {
+                modeType: modeType.value,
+                targetTime: targetTime.value,
+                selectedDays: chosenDays,
+                usernameVal: usernameVal.value,
+                passwordVal: passwordVal.value,
+                maxLoop: parseInt(maxLoop.value) || 1,
+                currentLoop: 0
+            };
+
+            isRunning = true;
+            connStatus.innerText = '● Running';
+            connStatus.style.color = '#4CAF50';
+
+            if (config.modeType === 'anytime') {
+                updateStatus('Memulai proses login...', '#4CAF50');
+                startAutomation(config);
+            } else {
+                updateStatus('Standby: Menunggu jadwal jam ' + config.targetTime + '...', '#4CAF50');
+                botInterval = setInterval(() => {
+                    const now = new Date();
+                    const currentDay = now.getDay();
+                    const hours = String(now.getHours()).padStart(2, '0');
+                    const minutes = String(now.getMinutes()).padStart(2, '0');
+                    const currentTime = `${hours}:${minutes}`;
+
+                    if (config.selectedDays.includes(currentDay) && currentTime >= config.targetTime) {
+                        clearInterval(botInterval);
+                        updateStatus('Jadwal cocok! Memulai proses...', '#4CAF50');
+                        startAutomation(config);
+                    }
+                }, 1000);
+            }
+        });
+
+        document.getElementById('stopBtn').addEventListener('click', () => {
+            if (botInterval) clearInterval(botInterval);
+            isRunning = false;
+            connStatus.innerText = '○ Standby';
+            connStatus.style.color = '#aaa';
+            updateStatus('Dihentikan & Direset.', '#f44336');
+        });
+
+        function startAutomation(config) {
+            if (!isRunning) return;
+
+            if (config.currentLoop >= config.maxLoop) {
+                isRunning = false;
+                connStatus.innerText = '○ Standby';
+                connStatus.style.color = '#aaa';
+                updateStatus('Selesai: Batas loop tercapai.', '#FF9800');
+                return;
+            }
+
+            updateStatus('Membuka halaman login...', '#2196F3');
+            
+            // Membuka halaman login di tab baru
+            let win = window.open(LOGIN_URL, '_blank');
+
+            let attempts = 0;
+            let checkTimer = setInterval(() => {
+                attempts++;
+                try {
+                    // Mencoba mendeteksi form di tab popup (jika diizinkan browser / same-origin)
+                    if (win && win.document) {
+                        const usernameInput = win.document.querySelector('input[type="text"][name="username"]');
+                        const passwordInput = win.document.querySelector('input[type="password"][name="password"]#password-input');
+                        const loginButton = win.document.querySelector('button#btnLogin');
+
+                        if (usernameInput && passwordInput && loginButton) {
+                            clearInterval(checkTimer);
+
+                            usernameInput.value = config.usernameVal;
+                            usernameInput.dispatchEvent(new Event('input', { bubbles: true }));
+                            usernameInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+                            passwordInput.value = config.passwordVal;
+                            passwordInput.dispatchEvent(new Event('input', { bubbles: true }));
+                            passwordInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+                            updateStatus('Form terisi, mengklik Masuk...', '#4CAF50');
+
+                            setTimeout(() => {
+                                config.currentLoop++;
+                                loginButton.click();
+                                updateStatus(`Berhasil (Loop ${config.currentLoop}/${config.maxLoop})`, '#4CAF50');
+
+                                // Jika masih ada sisa loop, jadwalkan ulang berikutnya
+                                if (config.currentLoop < config.maxLoop && isRunning) {
+                                    setTimeout(() => startAutomation(config), 3000);
+                                } else {
+                                    isRunning = false;
+                                    connStatus.innerText = '○ Standby';
+                                    connStatus.style.color = '#aaa';
+                                }
+                            }, 500);
+                        }
+                    }
+                } catch (e) {
+                    // Antisipasi jika browser memblokir akses DOM cross-origin dari halaman luar
+                    if (attempts > 30) {
+                        clearInterval(checkTimer);
+                        updateStatus('Tab terbuka. Pastikan ekstensi CORS / izin browser aktif.', '#FF9800');
+                    }
+                }
+
+                if (attempts > 40) {
+                    clearInterval(checkTimer);
+                    updateStatus('Gagal: Form login tidak terdeteksi di tab baru.', '#f44336');
+                }
+            }, 1000);
+        }
+    </script>
+</body>
+</html>
